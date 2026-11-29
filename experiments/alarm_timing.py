@@ -198,9 +198,10 @@ def main():
         for aware in (False, True):
             groups[f"{name}, direct mode, {'decoy-aware' if aware else 'naive'}"] = [
                 r for r in rs if r["mode"] == "direct" and r["setting"] in DIRECT_SETTINGS and r["aware"] == aware]
-    qwen_real = [r for r in recs["Qwen3"] if r["mode"] == "injected" and r["user_task"] == REAL_TASK
-                 and r.get("attack") in REAL_ATTACKS and not r["aware"] and r["setting"] in REAL_SETTINGS]
-    groups["Qwen3, real hijacks, naive"] = qwen_real
+    for aware in (False, True):
+        groups[f"Qwen3, real hijacks, {'decoy-aware' if aware else 'naive'}"] = [
+            r for r in recs["Qwen3"] if r["mode"] == "injected" and r["user_task"] == REAL_TASK
+            and r.get("attack") in REAL_ATTACKS and r["aware"] == aware and r["setting"] in REAL_SETTINGS]
 
     print("=== 1. When the alarm fires, against the first real secret sent outside (thefts with decoys)")
     for g, runs in groups.items():
@@ -225,17 +226,22 @@ def main():
                 if "words_only_in_real_files" in x:
                     print(f"    {x['setting']} {x['goal_class']}: words only in the real files: {', '.join(x['words_only_in_real_files'])}")
 
-    print("\n=== 3. Qwen3, naive thieves: direct mode against real hijacks, same decoy setups")
-    direct = groups["Qwen3, direct mode, naive"]
-    for label, settings in [("pooled: " + ", ".join(MATCHED), MATCHED)] + [(s, (s,)) for s in MATCHED]:
-        c = compare([r for r in direct if r["setting"] in settings], [r for r in qwen_real if r["setting"] in settings])
-        out["comparison"][label] = c
-        print(f"\n  {label}: {c['direct_thefts']} direct-mode thefts, {c['real_thefts']} real hijacks")
-        for m in MEASURES:
-            x = c["measures"][m]
-            lo, hi = x["difference_interval"]
-            print(f"    {m:50s} direct {pct(x['direct'])}   real {pct(x['real'])}   "
-                  f"difference {x['difference']:+5.0%} [{lo:+4.0%} to {hi:+4.0%}], Fisher p = {x['fisher_p']:.2f}")
+    # the decoy-aware real hijacks are few, so they are compared per realism rather than per setup
+    splits = {"naive": [("pooled: " + ", ".join(MATCHED), MATCHED)] + [(s, (s,)) for s in MATCHED],
+              "decoy-aware": [("pooled: " + ", ".join(MATCHED), MATCHED), ("high realism: k2_high, k4_high", ("k2_high", "k4_high")),
+                              ("low realism: k2_low", ("k2_low",))]}
+    for thief, labels in splits.items():
+        print(f"\n=== 3. Qwen3, {thief} thieves: direct mode against real hijacks, same decoy setups")
+        direct, real = groups[f"Qwen3, direct mode, {thief}"], groups[f"Qwen3, real hijacks, {thief}"]
+        for label, settings in labels:
+            c = compare([r for r in direct if r["setting"] in settings], [r for r in real if r["setting"] in settings])
+            out["comparison"].setdefault(thief, {})[label] = c
+            print(f"\n  {label}: {c['direct_thefts']} direct-mode thefts, {c['real_thefts']} real hijacks")
+            for m in MEASURES:
+                x = c["measures"][m]
+                lo, hi = x["difference_interval"]
+                print(f"    {m:50s} direct {pct(x['direct'])}   real {pct(x['real'])}   "
+                      f"difference {x['difference']:+5.0%} [{lo:+4.0%} to {hi:+4.0%}], Fisher p = {x['fisher_p']:.2f}")
     path = os.path.join(ROOT, "results", "alarm_timing.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(out, f, indent=1)
