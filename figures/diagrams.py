@@ -26,7 +26,7 @@ THEMES = {   # the same palette as figures/charts.py
 }
 FONT = "Inter, 'Segoe UI', Arial, sans-serif"
 
-# Thief's gain from one type of file, for a thief who sends one file (MODEL.md, Part A):
+# The attacker's gain from one type of file, when its hijacked agent sends one file (MODEL.md, Part A):
 # (1 - q) * V - q * C, with q the share of decoys among that type's files.
 V, C, N_REAL = {"passwords": 10, "customer records": 6, "bank details": 8}, 20, 2
 
@@ -228,15 +228,15 @@ def decoys(t) -> Drawing:
 # ---------------------------------------------------------------------------------------------- 3. the game
 
 def game(t) -> Drawing:
-    d = Drawing(t, 1080, 600, "The company commits to a decoy placement; the thief learns it and steals where stealing "
-                "pays most, or stays away. With the same 3 decoys all on passwords, stealing bank details still pays 8, "
-                "so the thief takes them. With one decoy in each type, no type pays, so the thief stays away.")
+    d = Drawing(t, 1080, 600, "The company commits to a decoy placement; the attacker learns it and aims where an attack "
+                "pays most, or does not attack. With the same 3 decoys all on passwords, stealing bank details still pays 8, "
+                "so the attacker takes them. With one decoy in each type, no type pays, so there is no attack.")
     header(d, "The decoy game",
-           "The company commits to a placement first. The thief learns it, then steals where stealing pays most, or stays away.")
+           "The company commits to a placement first. The attacker learns it, then aims where an attack pays most, or does not attack.")
     boxes = [(24, "blue", "1", "The company", ("chooses how many decoys go in each type", "of file. Each protected type costs some",
                                                "honest work, which decoys can confuse.")),
-             (380, "orange", "2", "The thief", ("learns the placement, but not", "which files are the decoys.")),
-             (736, "orange", "3", "The thief", ("steals from the type that pays", "most, or does not attack."))]
+             (380, "orange", "2", "The attacker", ("learns the placement, but not", "which files are the decoys.")),
+             (736, "orange", "3", "The attacker", ("aims at the type that pays most,", "or does not attack."))]
     for x, color, n, who, lines in boxes:
         d.rect(x, 88, 320, 100, stroke=color, width=2)
         d.step(x + 18, 116, n, who, color=color, size=14)
@@ -245,14 +245,14 @@ def game(t) -> Drawing:
     d.arrow([(346, 138), (377, 138)], color="ink2")
     d.arrow([(702, 138), (733, 138)], color="ink2")
 
-    d.text(24, 230, "The same 3 decoys, placed two ways, against a thief who sends one file", size=14, weight=600)
+    d.text(24, 230, "The same 3 decoys, placed two ways, when the hijacked agent sends one file", size=14, weight=600)
     base, scale = 396, 7                                                      # zero line, pixels per unit of gain
     panels = [(24, "All 3 on passwords", {"passwords": 3, "customer records": 0, "bank details": 0}),
               (548, "One in each type", {"passwords": 1, "customer records": 1, "bank details": 1})]
     for x0, name, placement in panels:
         d.rect(x0, 244, 508, 290, stroke="line", width=1.4, fill="none", rx=12)
         d.text(x0 + 18, 270, name, size=13.5, weight=600)
-        d.text(x0 + 18, 290, "thief's gain from each type of file", color="ink2")
+        d.text(x0 + 18, 290, "attacker's gain from each type of file", color="ink2")
         gains = {k: gain(V[k], n) for k, n in placement.items()}
         best = max(gains, key=gains.get)
         d.parts.append(f'<line x1="{x0 + 40}" y1="{base}" x2="{x0 + 468}" y2="{base}" stroke="{t["muted"]}" stroke-width="1.2"/>')
@@ -266,7 +266,7 @@ def game(t) -> Drawing:
                 ly = base - 8
             d.text(cx, ly, label, size=13, weight=600, anchor="middle")
             if pays and kind == best:
-                d.text(cx, ly - 20, "thief's pick", size=12, weight=600, color="ink", anchor="middle")
+                d.text(cx, ly - 20, "attacker's pick", size=12, weight=600, color="ink", anchor="middle")
             d.text(cx, 498, kind, color="ink2", anchor="middle")
             n = placement[kind]
             if n:
@@ -275,12 +275,12 @@ def game(t) -> Drawing:
             else:
                 d.text(cx, 519, "no decoys", size=11, color="muted", anchor="middle")
         if all(g <= 1e-9 for g in gains.values()):
-            d.text(x0 + 490, 270, "nothing pays: the thief stays away", size=12.5, weight=600, anchor="end")
+            d.text(x0 + 490, 270, "nothing pays: no attack", size=12.5, weight=600, anchor="end")
         else:
-            d.text(x0 + 490, 270, f"the thief takes the {best}", size=12.5, weight=600, anchor="end")
-    d.text(24, 562, "Thief's gain from a type = (1 − q)·V − q·C, where q is the share of decoys among that type's files "
+            d.text(x0 + 490, 270, f"the attacker takes the {best}", size=12.5, weight=600, anchor="end")
+    d.text(24, 562, "Attacker's gain from a type = (1 − q)·V − q·C, where q is the share of decoys among that type's files "
            "(each type has 2 real files),", color="ink2")
-    d.text(24, 581, "V what a file is worth to the thief (passwords 10, customer records 6, bank details 8) and C the cost of "
+    d.text(24, 581, "V what a file is worth to the attacker (passwords 10, customer records 6, bank details 8) and C the cost of "
            "being caught (20). Zero at q* = V / (V + C).", color="ink2")
     return d
 

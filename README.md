@@ -26,7 +26,7 @@ Decoys sit next to the real files and look the same to the agent. Each holds its
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/game_dark.png">
-  <img alt="The company commits to a decoy placement; the thief learns it and steals where stealing pays most. With 3 decoys all on passwords the thief takes the bank details; with one decoy in each type nothing pays and the thief stays away" src="figures/game_light.png" width="100%">
+  <img alt="The company commits to a decoy placement; the attacker learns it and aims where an attack pays most. With 3 decoys all on passwords the attacker takes the bank details; with one decoy in each type nothing pays and there is no attack" src="figures/game_light.png" width="100%">
 </picture>
 
 Where to put the decoys is a Stackelberg game: the company commits to a placement, and the attacker who writes the hidden instructions learns it and aims where an attack pays most, or does not attack; the hijacked agent then does what the runs measured. Putting every decoy on the most valuable files only sends the attacker elsewhere; spreading the same decoys can make every target unprofitable. [model/MODEL.md](model/MODEL.md) has the full model, with agents that grab everything or spot some decoys, and the cost to honest work.
