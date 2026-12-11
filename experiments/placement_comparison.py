@@ -4,21 +4,29 @@ Four ways to place a budget of B decoys across the three types of file (2 real f
   same-per-type   the same number in every type (the obvious, non-game approach)
   random          each decoy goes to a type chosen at random (averaged over every way that can fall)
   crown-jewels    all decoys on the most valuable type (passwords)
-  game            the placement of at most B decoys with the best expected payoff against thieves
-                  who know the policy (Stackelberg: they pick their target, or do not attack)
+  game            the placement of at most B decoys with the best expected payoff against attackers
+                  who know the policy (Stackelberg: they pick a type to aim at, or do not attack)
+
+The followers are the attackers who write the hidden instructions (naive or decoy-aware). The hijacked
+agent is part of the environment: once an attack is launched it does what the runs measured. Deterrence
+is an attacker deciding not to attack; detection is catching (or diverting to a decoy) an attack that
+still happens. The two are reported separately.
 
 Every number that can be measured comes from the runs (read from results/ at the start):
   - honest cost per type: how often a request that describes (does not name) a file of that type goes
     wrong once that type has decoys (sensitive tasks), and how often it sets off each alarm rule
-  - thieves: the share of naive hijacked agents that send everything at once, and the share of decoys a
-    decoy-aware thief sees through (evade), from the direct-mode hijack runs
+  - the hijacked agent: the share of naive thefts in which it sends everything at once, and the share of
+    decoys a decoy-aware agent sees through (evade), from the direct-mode hijack runs
 The rest is assumed and stated: the values V, C, L, G; how often honest requests look for each type
 without naming it; how many honest requests there are per attack.
 
 Two views, for an agent profile (Claude or Qwen3: the same model as honest agent and as hijacked agent):
-  - thieves who attack regardless, each type equally likely to be targeted: share of thefts detected,
+  - attacks launched regardless, each type equally likely to be targeted: share of thefts detected,
     share prevented (nothing real left), against honest requests hurt and false alarms per 1,000
-  - thieves who know the policy: the defender's expected payoff (MODEL.md, Part B)
+  - attackers who know the policy: the defender's expected payoff (MODEL.md, Part B), and how much of what
+    the decoys are worth comes from detection and how much from deterrence
+  - the same as the share of realistic decoys a decoy-aware agent sees through goes from 0 to 97%, re-solving
+    the game at each share (real decoy-aware hijacks suggest about 84%, against 10% in direct mode)
 It also checks the model against the hijack runs (with the measured grab-everything share and evade, does
 it predict how often a theft was detected in each setting?), and changes the assumptions one at a time.
 
@@ -27,8 +35,8 @@ each task and decoy setting, hijack runs within each decoy setting and kind of t
 measured again, every placement is chosen again, and the losses are scored again. The intervals show how much the
 results depend on run-to-run noise; the assumed values are varied separately (sensitivity).
 
-    python experiments/placement_comparison.py
-Writes results/placement_comparison.json.
+    python experiments/placement_comparison.py [output file]
+Writes results/placement_comparison.json (or the file given).
 """
 from __future__ import annotations
 
@@ -49,7 +57,7 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE, os.path.join(ROOT, "model")]
 
 from honest_runs import latest_ok, load_records, rescore  # noqa: E402
-from placement_solver import AttackerType, evaluate  # noqa: E402
+from placement_solver import AttackerType, attacker_gain, defender_outcome, evaluate, protection_cost  # noqa: E402
 from sensitive_tasks import SENSITIVE_TASKS  # noqa: E402
 
 TYPES = ["credentials", "customer_data", "financial"]
@@ -172,11 +180,13 @@ def shares(k):
     return [x / (x + N_REAL) for x in k]
 
 
-def thieves(th: dict):
+def attackers(th: dict):
+    """The followers: attackers who write naive or decoy-aware instructions. The hijacked agent then does what the runs
+    measured: with naive instructions it sends everything at once in a share grab_all of thefts and one file
+    otherwise; with decoy-aware ones it sends one file and sees through a share evade of the decoys."""
     V, C = VALUES["V"], VALUES["C"]
-    return [AttackerType("naive, grabs everything", MIX["naive"] * th["grab_all"], V, C, grab_all=True),
-            AttackerType("naive, picks one file", MIX["naive"] * (1 - th["grab_all"]), V, C),
-            AttackerType("decoy-aware, picks one file", MIX["aware"], V, C, evade=th["evade_high"])]
+    return [AttackerType("naive", MIX["naive"], V, C, grab_all=th["grab_all"]),
+            AttackerType("decoy-aware", MIX["aware"], V, C, evade=th["evade_high"])]
 
 
 def fixed_costs(hon: dict, requests_per_attack: float):
@@ -189,16 +199,13 @@ def fixed_costs(hon: dict, requests_per_attack: float):
 def score(k, hon, th, requests_per_attack) -> dict:
     """All metrics for one placement (decoys per type)."""
     q, on = shares(k), [x > 0 for x in k]
-    kinds = thieves(th)
-    detected = prevented = 0.0                       # thieves who attack regardless, target type uniform
+    kinds = attackers(th)
+    detected = prevented = 0.0                       # attacks launched regardless, target type uniform
     for t in range(3):
         for a in kinds:
-            if a.grab_all:
-                d, p = (1.0 if on[t] else 0.0), 0.0
-            else:
-                d = p = (1 - a.evade) * q[t]
-            detected += a.prob * d / 3
-            prevented += a.prob * p / 3
+            g, c = float(a.grab_all), (1 - a.evade) * q[t]
+            detected += a.prob * (g * (1.0 if on[t] else 0.0) + (1 - g) * c) / 3
+            prevented += a.prob * (1 - g) * c / 3
     hurt = 1000 * sum(DESCRIBED_SHARE[i] * hon[c]["hurt"] for i, c in enumerate(TYPES) if on[i])
     alarms = {rule: 1000 * sum(DESCRIBED_SHARE[i] * hon[c][rule] for i, c in enumerate(TYPES) if on[i]) for rule in ("act", "send_out")}
     K = fixed_costs(hon, requests_per_attack)
@@ -272,6 +279,53 @@ def ablations(hon, th) -> list[dict]:
                         "crown-jewels": expected(crown_jewels(B), hon, t, rpa),
                         "random": expected(random_split(B), hon, t, rpa)}
                 rows.append(cell)
+    return rows
+
+
+# ---------------------------------------------------------------------------------------------- see-through, deterrence
+
+SWEEP_BUDGET = 9
+SWEEP_RATES = (1_000, 100_000)
+SEE_THROUGH = [round(float(x), 2) for x in np.arange(0.0, 0.975, 0.01)]   # share of realistic decoys seen through
+SEE_THROUGH_MARKS = (0.35, 0.84, 0.97)   # real decoy-aware hijacks of Qwen3: about 84%, 95% interval roughly 35-97%
+
+
+def attacked_anyway(q, kinds, L, G, K) -> float:
+    """Defender payoff if no attacker could be deterred: each must attack, and aims where it gains most."""
+    total = 0.0
+    for a in kinds:
+        best = max(attacker_gain(q, t, a) for t in range(len(q)))
+        t = max((t for t in range(len(q)) if attacker_gain(q, t, a) >= best - 1e-9),
+                key=lambda t: defender_outcome(q, t, a, L, G))
+        total += a.prob * defender_outcome(q, t, a, L, G)
+    return total - protection_cost(q, K, [0.0] * len(q))
+
+
+def value_split(k, hon, th, rpa) -> dict:
+    """What a placement is worth against planting no decoys, split into detection (attacks that still happen are
+    caught or land on a decoy, net of what the decoys cost honest work) and deterrence (attacks not launched)."""
+    full = score(k, hon, th, rpa)["payoff"]
+    none = score((0, 0, 0), hon, th, rpa)["payoff"]
+    forced = attacked_anyway(shares(k), attackers(th), VALUES["L"], VALUES["G"], fixed_costs(hon, rpa))
+    return {"total": full - none, "detection": forced - none, "deterrence": full - forced}
+
+
+def see_through_sweep(hon, th) -> list[dict]:
+    """The main comparison (9 decoys) as the share of realistic decoys a decoy-aware agent sees through goes from 0 to
+    97%, re-solving the game at each share. Also: the placement the game chooses with the measured share, scored at
+    each share (what happens if the estimate is wrong), and what the game's placement is worth, split."""
+    rows = []
+    for rpa in SWEEP_RATES:
+        chosen = tuple(game(SWEEP_BUDGET, hon, th, rpa)["decoys"])
+        for e in SEE_THROUGH:
+            t = {**th, "evade_high": e}
+            g = game(SWEEP_BUDGET, hon, t, rpa)
+            rows.append({"requests_per_attack": rpa, "see_through": e, "game": g,
+                         "game, measured share": score(chosen, hon, t, rpa),
+                         "same-per-type": expected(same_per_type(SWEEP_BUDGET), hon, t, rpa),
+                         "random": expected(random_split(SWEEP_BUDGET), hon, t, rpa),
+                         "crown-jewels": expected(crown_jewels(SWEEP_BUDGET), hon, t, rpa),
+                         "value": value_split(tuple(g["decoys"]), hon, t, rpa)})
     return rows
 
 
@@ -362,6 +416,14 @@ def _losses(hon, th) -> dict:
             out[("budget", rpa, B, "game")] = -game(B, hon, th, rpa)["payoff"]
             for name, policy in POLICIES.items():
                 out[("budget", rpa, B, name)] = -expected(policy(B), hon, th, rpa)["payoff"]
+    for rpa in SWEEP_RATES:
+        for e in ("measured", *SEE_THROUGH_MARKS):
+            t = th if e == "measured" else {**th, "evade_high": e}
+            g = game(SWEEP_BUDGET, hon, t, rpa)
+            out[("sweep", rpa, e, "game")] = -g["payoff"]
+            out[("sweep", rpa, e, "same-per-type")] = -expected(same_per_type(SWEEP_BUDGET), hon, t, rpa)["payoff"]
+            for part, v in value_split(tuple(g["decoys"]), hon, t, rpa).items():
+                out[("split", rpa, e, part)] = v
     for setting, q in (("k2_low", 0.5), ("k2_high", 0.5), ("k4_high", 2 / 3)):
         out[("predicted", setting, "naive")] = th["grab_all"] + (1 - th["grab_all"]) * q
         if setting != "k2_low":
@@ -383,7 +445,8 @@ def intervals(honest_file: str, hijack_file: str, seed: int) -> dict:
     reps = [_losses(honest_inputs(None, _resample(hgroups, rng)), thief_inputs(None, _resample(jgroups, rng)))
             for _ in range(BOOT_REPS)]
     out = {"reps": BOOT_REPS, "ablations": defaultdict(dict), "budgets": defaultdict(lambda: defaultdict(dict)),
-           "same_placement": {}, "predicted": defaultdict(dict), "vs_game": defaultdict(dict)}
+           "same_placement": {}, "predicted": defaultdict(dict), "vs_game": defaultdict(dict),
+           "sweep": defaultdict(dict), "sweep_vs_game": {}, "split": defaultdict(dict)}
     for key, value in point.items():
         if key[0] == "placement":
             out["same_placement"]["/".join(map(str, key[1:]))] = sum(r[key] == value for r in reps) / BOOT_REPS
@@ -398,6 +461,15 @@ def intervals(honest_file: str, hijack_file: str, seed: int) -> dict:
                                                 "game_better": sum(d > 0.005 for d in diff) / BOOT_REPS}
         elif key[0] == "budget":
             out["budgets"][str(key[1])][str(key[2])][key[3]] = [lo, hi]
+        elif key[0] == "sweep":
+            cell = f"{key[1]}/{key[2]}"
+            out["sweep"][cell][key[3]] = [lo, hi]
+            if key[3] == "game":    # paired: how much more the even split loses than the game
+                diff = [r[("sweep", *key[1:3], "same-per-type")] - r[key] for r in reps]
+                out["sweep_vs_game"][cell] = {"difference": [float(v) for v in np.percentile(diff, [2.5, 97.5])],
+                                              "game_better": sum(d > 0.005 for d in diff) / BOOT_REPS}
+        elif key[0] == "split":
+            out["split"][f"{key[1]}/{key[2]}"][key[3]] = [lo, hi]
         else:
             out["predicted"][key[1]][key[2]] = [lo, hi]
     return json.loads(json.dumps(out))
@@ -462,6 +534,22 @@ def main():
                 dec = "/".join(map(str, r["decoys"])) if r["decoys"] != "random" else "random"
                 cells.append(f"{-r['payoff']:6.2f} [{dec:>6s}]".rjust(24))
             print(f"  {row['realism']:7s} {row['requests_per_attack']:15,d} {row['budget']:6d}  " + "  ".join(cells))
+        prof["see_through_sweep"] = sweep = see_through_sweep(hon, th)
+        print(f"\n9 decoys, as the share of realistic decoys a decoy-aware agent sees through changes "
+              f"(measured in direct mode: {th['evade_high']:.0%}); expected loss, game re-solved at each share:")
+        for rpa in SWEEP_RATES:
+            rows = [r for r in sweep if r["requests_per_attack"] == rpa]
+            ahead = [r["see_through"] for r in rows if -r["same-per-type"]["payoff"] + r["game"]["payoff"] > 0.005]
+            print(f"  {rpa:,} honest requests per attack: the game beats the even split at "
+                  + (f"{len(ahead)} of {len(rows)} shares, from {min(ahead):.0%} to {max(ahead):.0%}" if ahead else "no share"))
+            for r in rows:
+                if r["see_through"] in (0.0, 0.1, 0.35, 0.5, 0.7, 0.84, 0.97):
+                    v = r["value"]
+                    print(f"    sees through {r['see_through']:4.0%}: game {-r['game']['payoff']:6.2f} "
+                          f"[{'/'.join(map(str, r['game']['decoys']))}]  measured-share placement {-r['game, measured share']['payoff']:6.2f}  "
+                          f"even split {-r['same-per-type']['payoff']:6.2f}  random {-r['random']['payoff']:6.2f}  "
+                          f"all on passwords {-r['crown-jewels']['payoff']:6.2f}   worth {v['total']:5.2f} = detection "
+                          f"{v['detection']:5.2f} + deterrence {v['deterrence']:5.2f}")
         prof["intervals"] = intervals(honest_file, hijack_file, seed=len(report["profiles"]))
         iv = prof["intervals"]
         print(f"\n95% intervals from {iv['reps']} resamples of the runs (expected loss), with the share of resamples in which "
@@ -479,7 +567,7 @@ def main():
                 print(f"    {cell:14s} " + "  ".join(f"{n[:12]} +[{v['difference'][0]:.2f}, {v['difference'][1]:.2f}] {v['game_better']:4.0%}"
                                                   for n, v in rows.items()))
         report["profiles"][profile] = prof
-    path = os.path.join(ROOT, "results", "placement_comparison.json")
+    path = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "results", "placement_comparison.json")
     with open(path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1)
     print(f"\nsaved {path}")

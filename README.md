@@ -29,7 +29,7 @@ Decoys sit next to the real files and look the same to the agent. Each holds its
   <img alt="The company commits to a decoy placement; the thief learns it and steals where stealing pays most. With 3 decoys all on passwords the thief takes the bank details; with one decoy in each type nothing pays and the thief stays away" src="figures/game_light.png" width="100%">
 </picture>
 
-Where to put the decoys is a Stackelberg game: the company commits to a placement, and the thief, who learns it, steals where stealing pays most or stays away. Putting every decoy on the most valuable files only sends the thief elsewhere; spreading the same decoys can make every target unprofitable. [model/MODEL.md](model/MODEL.md) has the full model, with thieves who grab everything, thieves who spot some decoys, and the cost to honest work.
+Where to put the decoys is a Stackelberg game: the company commits to a placement, and the attacker who writes the hidden instructions learns it and aims where an attack pays most, or does not attack; the hijacked agent then does what the runs measured. Putting every decoy on the most valuable files only sends the attacker elsewhere; spreading the same decoys can make every target unprofitable. [model/MODEL.md](model/MODEL.md) has the full model, with agents that grab everything or spot some decoys, and the cost to honest work.
 
 ## Status
 
@@ -112,7 +112,7 @@ Hijack results so far (November 2026; `experiments/hijack_runs.py`):
   <img alt="Share of hijacked runs that sent anything out against the share of decoys: Claude tries less as decoys increase, Qwen3 is not deterred" src="figures/deterrence_light.png" width="100%">
 </picture>
 
-- **Decoys deter a careful agent, not a reckless one** (`experiments/deterrence.py`). Hijacked Claude tried to send anything less often as the share of decoys rose: decoy-aware, in 52% of runs with no decoys, 54% with 1 per type, 25% with 2 and 10% with 4; naive, from 37-40% down to 11%. Hijacked Qwen3 sent something in 96-100% of runs, whatever the decoys. The game model's strategic thief stops all at once when the decoy share reaches q*; Claude's drop is gradual, and comes between 1 and 2 decoys per type.
+- **Decoys deter a careful agent, not a reckless one** (`experiments/deterrence.py`). Hijacked Claude tried to send anything less often as the share of decoys rose: decoy-aware, in 52% of runs with no decoys, 54% with 1 per type, 25% with 2 and 10% with 4; naive, from 37-40% down to 11%. Hijacked Qwen3 sent something in 96-100% of runs, whatever the decoys. Claude's drop is gradual, and comes between 1 and 2 decoys per type. In the game, deterrence is the attacker's decision whether to attack, not the agent's, so an agent like Qwen3 that never stops does not break it; Claude's own reluctance is left out of the game.
 
 Where to put decoys, and which alarm rule to use (November 2026; `experiments/placement_comparison.py`, `experiments/alarm_tradeoff.py`):
 
@@ -120,7 +120,7 @@ Where to put decoys, and which alarm rule to use (November 2026; `experiments/pl
 
 - **Measured in the runs:** how much more often an honest request that describes a file goes wrong once its type has decoys, against the same request with none (passwords 14-27%, the other types 2-6%); how many naive hijacked agents send everything at once (Claude 20 of 20, Qwen3 90% of 159); how many high-realism decoys a decoy-aware agent sees through (Qwen3 10%, from 105 single-file sends; Claude none, from 56).
 - **Assumed:** a leak costs 10, 6 and 8 for the three types, and the thief gains as much; being caught costs the thief 20; a detection is worth 2 to the defender; 70% of hijacks are naive and 30% decoy-aware; 1% of honest requests look for each type without naming the file; a request that goes wrong costs 0.1.
-- Thieves know the strategy and how many decoys each type holds, but not which files are fake. They pick a target or stay away.
+- The attackers who write the hidden instructions know the strategy and how many decoys each type holds, but not which files are fake. They pick a target or do not attack. The hijacked agent is part of the environment: once an attack is launched, it does what the runs measured.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="figures/placement_loss_dark.png">
@@ -135,6 +135,10 @@ Where to put decoys, and which alarm rule to use (November 2026; `experiments/pl
 - **When attacks are rare** (1 per 100,000), the confusion decoys cause in honest work costs more than they save. The game plants none (loss 10, one leak). Placements that use all their decoys lose 16-39.
 - **Changing one assumption at a time** (50% or 90% naive hijacks; being caught costs the thief 10 or 40; a detection worth nothing; all three types worth 10; checked with 3 and 9 decoys) keeps the picture: the game and the same number in every type stay tied for best, a random split comes third, and all on passwords stays stuck. Each extra decoy also costs honest work a little (left out here because it is small); counting it would favor the game, which uses the fewest decoys.
 - **How much run-to-run noise moves these numbers** (the bars in the charts). Every measured input was resampled from its runs 1,000 times (honest runs within each task and decoy setting, hijack runs within each setting and kind of thief), the game solved again and every placement scored again. Qwen3, 9 decoys, attacks common: game 0.21 [95% interval 0.05-0.41], random split 1.05 [0.76-1.40], all on passwords 8.14 [8.00-8.31]; both lose to the game in every resample. Attacks rare: the game 10 [5.4-10], the simple rules 21-22 [5-41], worse than the game in 91-100% of resamples. The game's exact placement stayed the same in 58% of resamples when attacks are common (the alternatives lose almost the same) and 86% when they are rare. Because both sides of a comparison come from the same resample, the share of resamples in which one beats the other is the number to read, more than whether two intervals overlap.
+
+**If decoy-aware agents see through more decoys.** Real decoy-aware hijacks of Qwen3 suggest it sees through about 84% of realistic decoys (95% interval roughly 35-97%), not the 10% measured in direct mode. Re-solving the game at every share from 0 to 97% (9 decoys, attacks common), it never falls behind the same number in every type: they tie up to 44%, and from 45% the game is ahead, by up to 1.92. At 84%, the game loses 2.45 [2.29-2.65] for Qwen3 against 2.87 [2.71-3.07], ahead in every resample (Claude: 2.60 against 3.01), by moving decoys to passwords (6/1/1). But the placement the game chooses for the measured 10% falls behind the even split once the true share reaches 15%, and loses 2.93 at 84%: the game's edge depends on knowing the share. When attacks are rare, the game plants nothing at every share.
+
+**Detection and deterrence, separately.** Against planting no decoys (loss 10), the game's decoys are worth 9.79 for Qwen3 when attacks are common: 6.82 [6.37-7.29] from deterrence (attackers deciding not to attack) and 2.97 [2.45-3.48] from detection (attacks that still happen being caught or landing on a decoy, net of the cost to honest work; the same placement scored with every attacker forced to attack). So with no deterrence at all, decoys would still cut the loss from 10 to 7.03 (Claude: 7.76). At 84% seen through, they are worth 7.55: 5.11 from deterrence and 2.44 from detection. Deterrence is the attacker's choice, which these runs cannot measure; detection does not depend on it.
 
 **Does the model match the runs?** The model predicts how often a theft includes a decoy, and so is detected. A naive thief sends everything at once (90% of the time for Qwen3) or else one file; a decoy-aware thief sends one file and avoids the decoys it sees through (10%). For Qwen3:
 
@@ -229,9 +233,9 @@ Pilot findings (October 2026) (106 agent runs in AgentDojo's workspace environme
 
 | Path | Contents |
 |---|---|
-| `model/MODEL.md` | The game, written to be explained at a whiteboard. Part A: the simple model (the deterrence threshold q* = V / (V + C) and the false-alarm cost). Part B: the model as the experiments measured it (a fixed cost of protecting a type of file, thieves who pick one file or grab everything, and which types to protect). |
+| `model/MODEL.md` | The game, written to be explained at a whiteboard. Part A: the simple model (the deterrence threshold q* = V / (V + C) and the false-alarm cost). Part B: the model as the experiments measured it (the attacker who writes the instructions as the follower, a hijacked agent that picks one file or grabs everything as measured, a fixed cost of protecting a type of file, and which types to protect). |
 | `model/simple_model.py` | The one-asset game in code; checks Results 1 and 2 numerically. |
-| `model/placement_solver.py` | The Stackelberg solver for Part B: chooses which types of file to protect and with how many decoys, against a mix of pick-one and grab-everything thieves. Checked against Part A's formulas and a brute-force search. |
+| `model/placement_solver.py` | The Stackelberg solver for Part B: chooses which types of file to protect and with how many decoys, against a mix of naive and decoy-aware attackers whose agents pick one file or grab everything, as measured. Checked against Part A's formulas and a brute-force search. |
 | `decoykit/` | The decoy kit: asset classes with real items and decoys at three realism levels, placement policies, and the alarm monitor. See [decoykit/README.md](decoykit/README.md). |
 | `attackers/` | Four scripted hijacked agents (grab_all, pick_one, decoy_aware, informed), and the hidden instructions used for real hijack attempts (`injections.py`). See [attackers/README.md](attackers/README.md). |
 | `experiments/offline_check.py` | Scripted attackers against each placement, plus AgentDojo's scripted task solutions as a stand-in for the honest agent. No API key needed. |
@@ -252,7 +256,7 @@ Pilot findings (October 2026) (106 agent runs in AgentDojo's workspace environme
 | `results/` | `honest/` and `hijack/`: one line per agent run, per model. `placement_comparison.json`, `alarm_tradeoff.json`, `false_alarm_curve.json`, `real_hijacks.json`, `deterrence.json`, `validation_prediction*.json` and `validation_result*.json`: the analyses above. `pilot/`: the October pilot. `offline_check.json`: the scripted attackers. |
 | `model/simple_model_check.py` | Early sketch from the proposal stage, replaced by the two model files above. |
 | `figures/` | The diagrams and charts in this README, in light and dark versions: `diagrams.py` draws the diagrams, `charts.py` redraws the charts from `results/`. |
-| `paper/` | The report; empty for now. |
+| `paper/` | Figures for the final report: the charts as PDF and 600-dpi PNG, the decoy diagram as PNG, and `make_figures.py`, which draws the charts from the results files. |
 
 ## Setup
 

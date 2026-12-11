@@ -13,6 +13,10 @@ venv/
 pilot_run.json
 *.log
 
+# LaTeX build files (the report's PDF is kept)
+*.aux
+*.out
+
 # Editors and OS
 .DS_Store
 .vscode/

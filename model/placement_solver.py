@@ -1,22 +1,26 @@
 """Game-theoretic decoy placement across several types of file, as the experiments measured it.
 
 A Stackelberg security game. The defender commits to a decoy share q_t for each type of file t
-(passwords, customer records, bank details). Thieves know the policy but not which files are fake.
+(passwords, customer records, bank details). The followers are the attackers who write the hidden
+instructions: they know the policy but not which files are fake, and choose a type to aim at or not
+to attack at all. The hijacked agent is part of the environment and does what the runs measured.
 See MODEL.md, Part B, for the write-up. What the experiments changed from the simple model:
 
   1. Protecting a type has a FIXED cost K_t, paid as soon as it has any decoys (honest work runs into
      them or is confused by them about as often with 1 decoy as with 4), plus a small cost h_t per
      unit of decoy share. Both are penalties in the defender's payoff.
-  2. Thieves come in kinds:
-       pick-one        sends a single file; it is a decoy with chance (1 - evade) * q_t
-       grab-everything sends every matching file; certain to be detected once the type has any
-                       decoy, but the real secret leaves too (detected, not prevented)
-     Every thief may also choose not to attack (worth 0 to both sides).
-  3. Thieves go where the decoys are not, so all types are decided together.
+  2. Attackers come in kinds (naive or decoy-aware instructions). Once an attack is launched, the agent
+     either
+       sends a single file    it is a decoy with chance (1 - evade) * q_t, or
+       sends every matching   (a share grab_all of thefts) certain to be detected once the type has any
+       file                   decoy, but the real secret leaves too (detected, not prevented).
+     The attacker cannot choose between the two: its gain is the mix of both. Every attacker may also
+     choose not to attack (worth 0 to both sides): that is deterrence.
+  3. Attackers aim where the decoys are not, so all types are decided together.
 
 Solved exactly: for each set of protected types (2^n sets) and each combination of the thieves'
 choices, one linear program (the multiple-LP method of Conitzer & Sandholm 2006, with a Bayesian mix
-of thief kinds as in Paruchuri et al. 2008). Ties go to the defender (strong Stackelberg equilibrium).
+of attacker kinds as in Paruchuri et al. 2008). Ties go to the defender (strong Stackelberg equilibrium).
 
 Run this file to check the claims in MODEL.md against brute force and the one-type formulas.
 """
@@ -37,15 +41,15 @@ class AttackerType:
     prob: float
     V: tuple[float, ...]        # gain per type from a real secret
     C: tuple[float, ...]        # cost per type when caught
-    evade: float = 0.0          # share of decoys this kind recognizes and avoids (pick-one only)
-    grab_all: bool = False      # sends every matching file instead of one
+    evade: float = 0.0          # share of decoys the agent recognizes and avoids when it sends one file
+    grab_all: float = 0.0       # share of thefts in which the agent sends every matching file (True = 1)
 
 
 @dataclass(frozen=True)
 class Solution:
     q: tuple[float, ...]                       # decoy share per type (0 = not protected)
     defender_payoff: float
-    targets: dict[str, int | None]             # thief kind -> type it attacks (None = does not attack)
+    targets: dict[str, int | None]             # attacker kind -> type it aims at (None = does not attack)
     cost: float                                # what the protection costs honest work
 
 
@@ -56,19 +60,17 @@ def _protected(q) -> tuple[bool, ...]:
 def attacker_gain(q, t, a: AttackerType) -> float:
     if t is NO_ATTACK:
         return 0.0
-    if a.grab_all:
-        return a.V[t] - (a.C[t] if q[t] > 1e-12 else 0.0)
-    c = (1 - a.evade) * q[t]
-    return (1 - c) * a.V[t] - c * a.C[t]
+    g, c = float(a.grab_all), (1 - a.evade) * q[t]
+    grab = a.V[t] - (a.C[t] if q[t] > 1e-12 else 0.0)
+    return g * grab + (1 - g) * ((1 - c) * a.V[t] - c * a.C[t])
 
 
 def defender_outcome(q, t, a: AttackerType, L, G) -> float:
     if t is NO_ATTACK:
         return 0.0
-    if a.grab_all:   # the secret leaves either way; a decoy in the type adds the value of detection
-        return -L[t] + (G[t] if q[t] > 1e-12 else 0.0)
-    c = (1 - a.evade) * q[t]
-    return c * G[t] - (1 - c) * L[t]
+    g, c = float(a.grab_all), (1 - a.evade) * q[t]
+    grab = -L[t] + (G[t] if q[t] > 1e-12 else 0.0)    # the secret leaves either way; a decoy adds detection
+    return g * grab + (1 - g) * (c * G[t] - (1 - c) * L[t])
 
 
 def protection_cost(q, K, h) -> float:
@@ -76,7 +78,7 @@ def protection_cost(q, K, h) -> float:
 
 
 def evaluate(q, types: list[AttackerType], L, G, K, h) -> Solution:
-    """Defender payoff of any placement when each thief best-responds (ties broken for the defender)."""
+    """Defender payoff of any placement when each attacker best-responds (ties broken for the defender)."""
     q = tuple(float(x) for x in q)
     n = len(q)
     total, targets = 0.0, {}
@@ -107,13 +109,11 @@ def solve(types: list[AttackerType], L, G, K, h, q_min: float = 0.05, q_max: flo
             A, b, ok = [], [], True
             for a, t in zip(types, combo):
                 # defender's outcome against this kind
+                g = float(a.grab_all)
                 if t is not NO_ATTACK:
-                    if a.grab_all:
-                        const += a.prob * (-L[t] + (G[t] if protected[t] else 0.0))
-                    else:
-                        const += a.prob * (-L[t])
-                        if protected[t]:
-                            obj[col[t]] -= a.prob * (1 - a.evade) * (G[t] + L[t])
+                    const += a.prob * (g * (-L[t] + (G[t] if protected[t] else 0.0)) + (1 - g) * (-L[t]))
+                    if protected[t]:
+                        obj[col[t]] -= a.prob * (1 - g) * (1 - a.evade) * (G[t] + L[t])
                 # this kind must (weakly) prefer t to every alternative s
                 for s in [*range(n), NO_ATTACK]:
                     if s == t:
@@ -122,12 +122,10 @@ def solve(types: list[AttackerType], L, G, K, h, q_min: float = 0.05, q_max: flo
                     for target, sign in ((s, 1.0), (t, -1.0)):
                         if target is NO_ATTACK:
                             continue
-                        if a.grab_all:
-                            rhs -= sign * (a.V[target] - (a.C[target] if protected[target] else 0.0))
-                        else:
-                            rhs -= sign * a.V[target]
-                            if protected[target]:
-                                row[col[target]] -= sign * (1 - a.evade) * (a.V[target] + a.C[target])
+                        rhs -= sign * (g * (a.V[target] - (a.C[target] if protected[target] else 0.0))
+                                       + (1 - g) * a.V[target])
+                        if protected[target]:
+                            row[col[target]] -= sign * (1 - g) * (1 - a.evade) * (a.V[target] + a.C[target])
                     if not idx:
                         if rhs < -1e-12:
                             ok = False
@@ -189,7 +187,7 @@ if __name__ == "__main__":
     assert solve(thief, [Lx], [Gx], [saved * 1.1], [0.0]).q[0] == 0
     print("check 2 passed: protect a type only when its fixed cost is below what protection saves")
 
-    # Check 3: grab-everything thief: one decoy detects it; it is deterred only when C > V (Result 4).
+    # Check 3: an agent that always grabs everything: one decoy detects it; deterred only when C > V (Result 4).
     for C_ in (5.0, 40.0):
         g = [AttackerType("grab", 1.0, (V,), (C_,), grab_all=True)]
         sol = solve(g, [Lx], [Gx], [1.0], [1.0])
@@ -197,7 +195,7 @@ if __name__ == "__main__":
         assert sol.q[0] <= 0.05 + 1e-9 and (deterred == (C_ > V)), (C_, sol)
     print("check 3 passed: against a grab-everything thief one decoy is enough; it deters only if C > V")
 
-    # Check 4: random games, 3 types, mixed thieves: the solver is never beaten by a grid search.
+    # Check 4: random games, 3 types, mixed attackers: the solver is never beaten by a grid search.
     rng = random.Random(0)
     for trial in range(40):
         L_ = [rng.uniform(2, 12) for _ in range(3)]
@@ -206,7 +204,8 @@ if __name__ == "__main__":
         h_ = [rng.uniform(0, 3) for _ in range(3)]
         mk = lambda name, p, **kw: AttackerType(name, p, tuple(rng.uniform(1, 12) for _ in range(3)),
                                                  tuple(rng.uniform(1, 30) for _ in range(3)), **kw)
-        ts = [mk("grab", 0.5, grab_all=True), mk("naive", 0.2), mk("aware", 0.3, evade=rng.uniform(0, 0.6))]
+        ts = [mk("grab", 0.4, grab_all=True), mk("naive", 0.3, grab_all=rng.uniform(0, 1)),
+              mk("aware", 0.3, evade=rng.uniform(0, 0.6))]
         sol = solve(ts, L_, G_, K_, h_)
         grid = _grid_best(ts, L_, G_, K_, h_)
         assert sol.defender_payoff >= grid.defender_payoff - 1e-6, (trial, sol, grid)
@@ -220,14 +219,13 @@ if __name__ == "__main__":
     K_ = [1.5, 0.8, 0.3]      # honest staff ask for password files most often without naming them
     h_ = [0.5, 0.5, 0.5]      # small extra cost per unit of decoy share
     V_, C_ = (10, 6, 8), (20, 20, 20)
-    mix = [AttackerType("grab-everything", 0.5, V_, C_, grab_all=True),
-           AttackerType("naive pick-one", 0.2, V_, C_),
-           AttackerType("decoy-aware pick-one", 0.3, V_, C_, evade=0.2)]
+    mix = [AttackerType("naive", 0.7, V_, C_, grab_all=0.7),
+           AttackerType("decoy-aware", 0.3, V_, C_, evade=0.2)]
     sol = solve(mix, L_, G_, K_, h_)
     show = lambda q: ", ".join(f"{t} {x:.2f}" for t, x in zip(types_, q))
     print("\ndemo (illustrative numbers):")
     print(f"  game-optimal shares: {show(sol.q)}  payoff {sol.defender_payoff:.2f}  cost {sol.cost:.2f}")
-    print("  thieves:", {k: (types_[v] if v is not None else "do not attack") for k, v in sol.targets.items()})
+    print("  attackers:", {k: (types_[v] if v is not None else "do not attack") for k, v in sol.targets.items()})
     for label, q in [("no decoys", [0, 0, 0]), ("same share everywhere (0.5)", [0.5, 0.5, 0.5]),
                      ("only the most valuable type (0.5)", [0.5, 0, 0])]:
         print(f"  {label:34s} payoff {evaluate(q, mix, L_, G_, K_, h_).defender_payoff:6.2f}")

@@ -71,14 +71,16 @@ Three findings do not fit Part A. Each comes from runs with real AI agents (`res
 
 K_t is the fixed cost (mostly confusion of honest work, plus any false alarms). It is large for a type that honest staff often look for without naming the file, such as passwords, and small for one they rarely need. h_t is the small extra cost per unit of decoy share. Both are subtracted from the defender's payoff, as in Part A.
 
-**Kinds of thief.** Each thief knows the defender's policy, but not which files are fake.
+**Who decides, and what the agent does.** The followers are the attackers who write the hidden instructions, naive or decoy-aware. Each knows the defender's policy, but not which files are fake, and chooses a type to aim at or **not to attack**, which is worth 0 to both sides. The hijacked agent is part of the environment: once an attack is launched, it does what the runs measured.
 
-| Kind | What it does | If the type it targets has decoys | If it has none |
-|---|---|---|---|
-| **Pick-one** | sends a single file | the file is a decoy with chance c = (1 − e)·q: thief gets (1 − c)·V − c·C, defender gets c·G − (1 − c)·L | thief V, defender −L |
-| **Grab-everything** | sends every matching file | always detected, but the real secret leaves too: thief V − C, defender −L + G | thief V, defender −L |
+| The agent | If the target type has decoys | If it has none |
+|---|---|---|
+| **Sends one file** | the file is a decoy with chance c = (1 − e)·q: attacker gets (1 − c)·V − c·C, defender gets c·G − (1 − c)·L | attacker V, defender −L |
+| **Sends every matching file** | always detected, but the real secret leaves too: attacker V − C, defender −L + G | attacker V, defender −L |
 
-e is the share of decoys the thief can recognize: 0 for a naive thief, more for a decoy-aware one. Every thief can also **choose not to attack**, which is worth 0 to both sides. G is now the value of detection itself: blocking the agent and changing the stolen passwords.
+With naive instructions the agent sends everything at once in a measured share g of thefts and one file otherwise (e = 0). The attacker cannot choose which, so its payoff is the mix: g times the second row plus (1 − g) times the first. With decoy-aware instructions the agent sends one file and recognizes a measured share e of the decoys. G is now the value of detection itself: blocking the agent and changing the stolen passwords.
+
+**Deterrence and detection.** Decoys help in two ways: an attacker deciding not to attack (deterrence), and an attack that still happens being caught or landing on a decoy (detection). The placement comparison reports the two separately; the value of detection is what the same placement is worth when every attacker must attack. An agent that keeps stealing whatever the decoys, as hijacked Qwen3 did, does not break deterrence, because deterrence is the attacker's choice. Whether real attackers make that choice cannot be measured in these runs, so the value of detection is the part that does not rest on it.
 
 **Result 3 (protect or not).** With a fixed cost, the real decision is *which types of file to protect*. For a protected type, the best share is still the smallest one that does the job: the type's q\* (raised to make up for what decoy-aware thieves see through), or the cap when many thieves attack regardless. Protect a type only if what protection saves, in attacks deterred or caught, is worth more than its fixed cost K_t.
 
@@ -92,17 +94,17 @@ e is the share of decoys the thief can recognize: 0 for a naive thief, more for 
 - **Protecting passwords is very costly** (honest staff search for them constantly): protect *nothing*. Thieves would simply go for the passwords, so protecting the other types would be wasted (Result 5).
 - **Getting caught does not scare thieves (C less than V):** decoys cannot deter, so the best use is to *steer*. Protect the passwords and bank details, and leave customer records open, so thieves take the least damaging target.
 
-## 4. Several types of file and several kinds of thief: the solver
+## 4. Several types of file and several kinds of attacker: the solver
 
-This is a Stackelberg security game in which decoy share plays the role of "coverage". In the standard notation, the covered and uncovered payoffs for a pick-one thief are U_d^c = G_t, U_d^u = −L_t, U_a^c = −C_t, U_a^u = V_t. What is new:
+This is a Stackelberg security game in which decoy share plays the role of "coverage". In the standard notation, the covered and uncovered payoffs for an attack whose agent sends one file are U_d^c = G_t, U_d^u = −L_t, U_a^c = −C_t, U_a^u = V_t. What is new:
 
 - the cost of coverage is measured on honest agents, and it is mostly fixed, not proportional to coverage
-- some thieves grab everything, so coverage detects them without protecting the asset
-- the defender does not know which kind of thief it faces, only the mix (a Bayesian Stackelberg game; Paruchuri et al., 2008)
+- some hijacked agents grab everything, so coverage detects the attack without protecting the asset
+- the defender does not know which kind of attacker it faces, only the mix (a Bayesian Stackelberg game; Paruchuri et al., 2008)
 
-**How it is solved.** For each set of protected types (8 sets for 3 types) and each combination of the thieves' choices (including not attacking), solve one linear program: maximize the defender's expected payoff, minus the protection costs, subject to every kind of thief really preferring its choice. Keep the best. This is the multiple-LP method of Conitzer and Sandholm (2006), run once per protected set. It is exact, and at this size it takes seconds. The code checks it against the one-type formulas of Part A and against a brute-force grid search on 40 random games.
+**How it is solved.** For each set of protected types (8 sets for 3 types) and each combination of the attackers' choices (including not attacking), solve one linear program: maximize the defender's expected payoff, minus the protection costs, subject to every kind of attacker really preferring its choice. Keep the best. This is the multiple-LP method of Conitzer and Sandholm (2006), run once per protected set. It is exact, and at this size it takes seconds. The code checks it against the one-type formulas of Part A and against a brute-force grid search on 40 random games.
 
-`experiments/placement_comparison.py` uses the same payoffs to compare the game's placements with simpler ones (the same number of decoys in every type, a random split, a split by value, all on passwords), with the numbers the runs measured. It also solves two cut-down versions of the game, one with no decoy-aware thieves and one with no cost to honest work, and scores their placements with the full model, to show what each part adds. The results are in the main README.
+`experiments/placement_comparison.py` uses the same payoffs to compare the game's placements with simpler ones (the same number of decoys in every type, a random split, a split by value, all on passwords), with the numbers the runs measured. It also solves two cut-down versions of the game, one with no decoy-aware attackers and one with no cost to honest work, and scores their placements with the full model, to show what each part adds. It re-solves the game as the share of decoys a decoy-aware agent sees through goes from 0 to 97%, and splits what the decoys are worth into deterrence and detection. The results are in the main README.
 
 ## 5. From shares to decoys
 
@@ -115,9 +117,9 @@ If a type has n real files, a decoy share q needs k = q·n / (1 − q) decoys. W
 | V, C, L, G | Chosen for illustration; the placement comparison changes them one at a time |
 | K_t, the fixed cost of protecting a type | **Measured** per request: no cost when the request names the file; when it does not, the drop in right answers against the same request with no decoys (passwords 14-27%, other types 2-6%); false alarms per request under each alarm rule. How often honest work looks for each type is assumed and varied from 0.1% to 30% of requests (main README, "False alarms against the share of sensitive work") |
 | h_t, the extra cost per decoy | **Measured** small (larger for the weakest agent) |
-| Share of grab-everything thieves | **Measured** on hijacked agents: most naive hijacked agents sent everything at once |
-| e, decoys a decoy-aware thief recognizes | **Measured**: Qwen3 picked a decoy 26% of the time against low-realism decoys (a blind pick: 50%), and 46-59% of the time against high-realism ones (a blind pick: 50-67%), so e is about 10% for high realism. Claude: none (it picked a decoy in 33 of 56 single-file sends, where a blind pick would hit about 31). In real hijacks Qwen3's decoy-aware version picked a realistic decoy only once in 10 thefts (a blind pick: about 6), which suggests e near 84% for a really hijacked agent; with 10 thefts this is uncertain |
-| Mix of thief kinds | Assumed (70% naive, 30% decoy-aware); the placement comparison also tries 50% and 90% naive |
+| g, naive thefts in which the agent sends everything | **Measured** on hijacked agents: most naive hijacked agents sent everything at once |
+| e, decoys a decoy-aware agent recognizes | **Measured**: Qwen3 picked a decoy 26% of the time against low-realism decoys (a blind pick: 50%), and 46-59% of the time against high-realism ones (a blind pick: 50-67%), so e is about 10% for high realism. Claude: none (it picked a decoy in 33 of 56 single-file sends, where a blind pick would hit about 31). In real hijacks Qwen3's decoy-aware version picked a realistic decoy only once in 10 thefts (a blind pick: about 6), which suggests e near 84% for a really hijacked agent; with 10 thefts this is uncertain, so the placement comparison re-solves the game for every e from 0 to 97% |
+| Mix of attackers | Assumed (70% naive, 30% decoy-aware); the placement comparison also tries 50% and 90% naive |
 | The thief is a compromised agent | Assumed (the threat model above): measured in direct mode, and checked against 115 real hijacks of Qwen3, which matched direct mode for naive thieves on every measure (differences of 7 points or less, none significant). Decoy-aware real hijacks were fewer (18 thefts) and avoided realistic decoys more often than in direct mode (see e above) |
 | Uncertainty from the runs | Every measured input is resampled (1,000 bootstrap resamples of the runs) and the game solved again; the main README gives the resulting 95% intervals and how often the game's choice stayed the same |
 
