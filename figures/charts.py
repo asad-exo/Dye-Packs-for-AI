@@ -211,8 +211,8 @@ def deterrence_chart(data, theme):
 
 # ---------------------------------------------------------------------------------------------- ablations
 
-ABLATION_ROWS = [("game", "Game (full model)", 0), ("game, naive thieves only", "Game, naive thieves only", 1),
-                 ("game, no false-alarm cost", "Game, no false-alarm cost", 1),
+ABLATION_ROWS = [("game", "Game (full model)", 0), ("game, naive thieves only", "Game, naive attackers only", 1),
+                 ("game, no false-alarm cost", "Game, no honest-work cost", 1),
                  ("value-proportional", "Split by value", 2), ("same-per-type", "Same number in every type", 2),
                  ("random", "Random split", 2), ("crown-jewels", "All on passwords", 2)]
 ABLATION_PANELS = [("high", 1000, "Attacks common,\nrealistic decoys"), ("low", 1000, "Attacks common,\nlow-realism decoys"),
